@@ -308,7 +308,7 @@ const Parties = () => {
         </div>
       ) : (
         <div className="table-wrapper">
-          <table>
+          <table className="responsive-table">
             <thead>
               <tr>
                 <th>Contact Name</th>
@@ -327,7 +327,7 @@ const Parties = () => {
                 return (
                   <tr key={party.id}>
                     <td style={{ fontWeight: 600 }}>{party.name}</td>
-                    <td>
+                    <td data-label="Type">
                       <span className={`badge ${isCustomer ? 'badge-info' : 'badge-neutral'}`}>
                         {isCustomer ? 'Customer' : 'Supplier'}
                       </span>
@@ -337,7 +337,7 @@ const Parties = () => {
                         </span>
                       )}
                     </td>
-                    <td style={{ verticalAlign: 'middle' }}>
+                    <td data-label="Phone" style={{ verticalAlign: 'middle' }}>
                       {party.phone ? (
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
                           <Phone size={14} />
@@ -347,7 +347,7 @@ const Parties = () => {
                         <span style={{ color: 'var(--text-muted)' }}>N/A</span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Address">
                       {party.address ? (
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
                           <MapPin size={14} />
@@ -359,7 +359,7 @@ const Parties = () => {
                         <span style={{ color: 'var(--text-muted)' }}>N/A</span>
                       )}
                     </td>
-                    <td style={{ fontWeight: 700 }}>
+                    <td data-label="Balance" style={{ fontWeight: 700 }}>
                       <span style={{
                         color: party.balance > 0 
                           ? 'var(--success)' // customer owes us money
@@ -372,7 +372,7 @@ const Parties = () => {
                       {party.balance > 0 && <span style={{ fontSize: '0.7rem', color: 'var(--success)', marginLeft: '4px', fontWeight: 500 }}>(Receivable)</span>}
                       {party.balance < 0 && <span style={{ fontSize: '0.7rem', color: 'var(--danger)', marginLeft: '4px', fontWeight: 500 }}>(We owe)</span>}
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td data-label="Actions" style={{ textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', gap: '8px' }}>
                         <button 
                           className="btn-icon" 
@@ -540,7 +540,7 @@ const Parties = () => {
               <p style={{ color: 'var(--text-muted)', padding: '24px 0', textAlign: 'center' }}>No transactions recorded for this contact ledger.</p>
             ) : (
               <div className="table-wrapper" style={{ maxHeight: '400px', overflowY: 'auto' }}>
-                <table>
+                <table className="responsive-table">
                   <thead>
                     <tr>
                       <th>Date</th>
@@ -553,15 +553,17 @@ const Parties = () => {
                   <tbody>
                     {partyLedger.map((log, idx) => (
                       <tr key={idx}>
-                        <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                          {new Date(log.date).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                        <td>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            {new Date(log.date).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                          </div>
                         </td>
-                        <td style={{ fontWeight: 600 }}>{log.ref}</td>
-                        <td>{log.description}</td>
-                        <td style={{ color: 'var(--success)', fontWeight: log.debit > 0 ? 600 : 'normal' }}>
+                        <td data-label="Reference" style={{ fontWeight: 600 }}>{log.ref}</td>
+                        <td data-label="Description">{log.description}</td>
+                        <td data-label="Debit (+)" style={{ color: 'var(--success)', fontWeight: log.debit > 0 ? 600 : 'normal' }}>
                           {log.debit > 0 ? `+Rs. ${log.debit.toLocaleString('en-PK')}` : '-'}
                         </td>
-                        <td style={{ color: 'var(--danger)', fontWeight: log.credit > 0 ? 600 : 'normal' }}>
+                        <td data-label="Credit (-)" style={{ color: 'var(--danger)', fontWeight: log.credit > 0 ? 600 : 'normal' }}>
                           {log.credit > 0 ? `-Rs. ${log.credit.toLocaleString('en-PK')}` : '-'}
                         </td>
                       </tr>

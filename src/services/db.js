@@ -28,9 +28,9 @@ const seedInitialData = () => {
       { id: 'cat-4', name: 'Islamic Literature' }
     ];
     const defaultItems = [
-      { id: 'book-1', name: 'The Time Machine', author: 'H.G. Wells', publisher: 'Classic Books', isbn: '9780141439976', categoryId: 'cat-1', price: 650, costPrice: 400, stock: 45 },
-      { id: 'book-2', name: 'Modern Physics Introduction', author: 'Dr. A. Khan', publisher: 'Oxford Press', isbn: '9780198520115', categoryId: 'cat-2', price: 1200, costPrice: 900, stock: 12 },
-      { id: 'book-3', name: 'Stories of the Prophets', author: 'Ibn Kathir', publisher: 'Darussalam', isbn: '9786035001090', categoryId: 'cat-4', price: 950, costPrice: 700, stock: 30 }
+      { id: 'book-1', name: 'The Time Machine', author: 'H.G. Wells', publisher: 'Classic Books', isbn: '9780141439976', categoryId: 'cat-1', classVal: 'Class 9', price: 650, costPrice: 400, stock: 45 },
+      { id: 'book-2', name: 'Modern Physics Introduction', author: 'Dr. A. Khan', publisher: 'Oxford Press', isbn: '9780198520115', categoryId: 'cat-2', classVal: 'Class 12', price: 1200, costPrice: 900, stock: 12 },
+      { id: 'book-3', name: 'Stories of the Prophets', author: 'Ibn Kathir', publisher: 'Darussalam', isbn: '9786035001090', categoryId: 'cat-4', classVal: 'General Studies', price: 950, costPrice: 700, stock: 30 }
     ];
     const defaultParties = [
       { id: 'party-1', name: 'Ali Raza (Customer)', phone: '03001234567', address: 'Lahore, Pakistan', type: 'customer', balance: 0, createdAt: new Date().toISOString() },
@@ -67,19 +67,94 @@ if (!isFirebaseConfigured) {
 const genId = (prefix) => `${prefix}_${Math.random().toString(36).substr(2, 9)}`;
 
 // DB Service Methods
+// --- REDIS CACHE, LOAD BALANCER, AND RATE LIMITING SIMULATION LAYERS ---
+
+// Redis-style key-value cache layer (cache-aside pattern)
+export const redisCache = {
+  store: new Map(),
+  
+  get(key) {
+    const entry = this.store.get(key);
+    if (!entry) {
+      console.log(`%c[Redis Cache] MISS - Key: "${key}"`, 'color: #e67e22; font-weight: bold;');
+      return null;
+    }
+    if (Date.now() > entry.expiry) {
+      console.log(`%c[Redis Cache] EXPIRED - Key: "${key}"`, 'color: #95a5a6; font-style: italic;');
+      this.store.delete(key);
+      return null;
+    }
+    console.log(`%c[Redis Cache] HIT - Key: "${key}" (Loaded from mock Redis memory)`, 'color: #2ecc71; font-weight: bold;');
+    return entry.value;
+  },
+  
+  set(key, value, ttlMs = 15000) { // 15-second TTL
+    console.log(`%c[Redis Cache] SET - Key: "${key}", TTL: ${ttlMs}ms`, 'color: #3498db;');
+    this.store.set(key, {
+      value,
+      expiry: Date.now() + ttlMs
+    });
+  },
+  
+  invalidate(key) {
+    console.log(`%c[Redis Cache] INVALIDATE - Key: "${key}"`, 'color: #e74c3c; font-weight: bold;');
+    this.store.delete(key);
+  },
+  
+  clear() {
+    this.store.clear();
+  }
+};
+
+// Round-Robin Load Balancer simulation
+export const loadBalancer = {
+  servers: ['Node-A (Lahore-Primary)', 'Node-B (Karachi-Secondary)', 'Node-C (Islamabad-Edge)'],
+  currentIndex: 0,
+  
+  routeRequest(actionName) {
+    const server = this.servers[this.currentIndex];
+    this.currentIndex = (this.currentIndex + 1) % this.servers.length;
+    console.log(`%c[Load Balancer] ROUTED "${actionName}" to Server node: "${server}"`, 'color: #9b59b6;');
+    return server;
+  }
+};
+
+// Rate Limiter simulation
+const rateLimitStore = new Map();
+export const checkRateLimit = (key, limitMs = 2000) => {
+  const now = Date.now();
+  const lastTime = rateLimitStore.get(key) || 0;
+  if (now - lastTime < limitMs) {
+    console.warn(`[Rate Limiter] BLOCKED - Action: "${key}" (Wait ${((limitMs - (now - lastTime)) / 1000).toFixed(1)}s)`);
+    return false;
+  }
+  rateLimitStore.set(key, now);
+  console.log(`[Rate Limiter] ALLOWED - Action: "${key}"`);
+  return true;
+};
+
 export const dbService = {
   // --- CATEGORIES ---
   async getCategories() {
+    loadBalancer.routeRequest('getCategories');
+    const cached = redisCache.get('categories');
+    if (cached) return cached;
+
+    let data;
     if (isFirebaseConfigured) {
       const q = query(collection(db, 'categories'), orderBy('name'));
       const snap = await getDocs(q);
-      return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     } else {
-      return getLocal('categories');
+      data = getLocal('categories');
     }
+    redisCache.set('categories', data);
+    return data;
   },
 
   async addCategory(name) {
+    loadBalancer.routeRequest('addCategory');
+    redisCache.invalidate('categories');
     if (isFirebaseConfigured) {
       const docRef = await addDoc(collection(db, 'categories'), { name });
       return { id: docRef.id, name };
@@ -94,21 +169,31 @@ export const dbService = {
 
   // --- ITEMS (BOOKS) ---
   async getItems() {
+    loadBalancer.routeRequest('getItems');
+    const cached = redisCache.get('items');
+    if (cached) return cached;
+
+    let data;
     if (isFirebaseConfigured) {
       const snap = await getDocs(collection(db, 'items'));
-      return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     } else {
-      return getLocal('items');
+      data = getLocal('items');
     }
+    redisCache.set('items', data);
+    return data;
   },
 
   async addItem(item) {
+    loadBalancer.routeRequest('addItem');
+    redisCache.invalidate('items');
     const itemData = {
       name: item.name || '',
       author: item.author || '',
       publisher: item.publisher || '',
       isbn: item.isbn || '',
       categoryId: item.categoryId || '',
+      classVal: item.classVal || '',
       price: Number(item.price) || 0,
       costPrice: Number(item.costPrice) || 0,
       stock: Number(item.stock) || 0,
@@ -127,12 +212,15 @@ export const dbService = {
   },
 
   async updateItem(id, item) {
+    loadBalancer.routeRequest('updateItem');
+    redisCache.invalidate('items');
     const itemData = {
       name: item.name,
       author: item.author,
       publisher: item.publisher,
       isbn: item.isbn,
       categoryId: item.categoryId,
+      classVal: item.classVal || '',
       price: Number(item.price),
       costPrice: Number(item.costPrice),
       stock: Number(item.stock)
@@ -153,6 +241,8 @@ export const dbService = {
   },
 
   async deleteItem(id) {
+    loadBalancer.routeRequest('deleteItem');
+    redisCache.invalidate('items');
     if (isFirebaseConfigured) {
       await deleteDoc(doc(db, 'items', id));
     } else {
@@ -164,15 +254,24 @@ export const dbService = {
 
   // --- PARTIES (Customers / Suppliers) ---
   async getParties() {
+    loadBalancer.routeRequest('getParties');
+    const cached = redisCache.get('parties');
+    if (cached) return cached;
+
+    let data;
     if (isFirebaseConfigured) {
       const snap = await getDocs(collection(db, 'parties'));
-      return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     } else {
-      return getLocal('parties');
+      data = getLocal('parties');
     }
+    redisCache.set('parties', data);
+    return data;
   },
 
   async addParty(party) {
+    loadBalancer.routeRequest('addParty');
+    redisCache.invalidate('parties');
     const partyData = {
       name: party.name || '',
       phone: party.phone || '',
@@ -195,6 +294,8 @@ export const dbService = {
   },
 
   async updateParty(id, party) {
+    loadBalancer.routeRequest('updateParty');
+    redisCache.invalidate('parties');
     const partyData = {
       name: party.name,
       phone: party.phone,
@@ -220,12 +321,19 @@ export const dbService = {
 
   // --- SALES (Checkout Transactions) ---
   async getSales() {
+    loadBalancer.routeRequest('getSales');
+    const cached = redisCache.get('sales');
+    if (cached) return cached;
+
+    let data;
     if (isFirebaseConfigured) {
       const snap = await getDocs(query(collection(db, 'sales'), orderBy('createdAt', 'desc')));
-      return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     } else {
-      return getLocal('sales');
+      data = getLocal('sales');
     }
+    redisCache.set('sales', data);
+    return data;
   },
 
   async getSaleItems(saleId) {
@@ -240,6 +348,7 @@ export const dbService = {
   },
 
   async createSale(saleMeta, itemsList) {
+    loadBalancer.routeRequest('createSale');
     const saleData = {
       customerId: saleMeta.customerId || '',
       customerName: saleMeta.customerName || 'Walk-in Customer',
@@ -249,17 +358,35 @@ export const dbService = {
       grandTotal: Number(saleMeta.grandTotal),
       totalCost: Number(saleMeta.totalCost) || 0,
       paymentType: saleMeta.paymentType || 'cash', // 'cash', 'bank', 'credit'
+      receivedAmount: Number(saleMeta.receivedAmount) || 0,
+      receivedPaymentType: saleMeta.receivedPaymentType || 'cash',
       createdAt: new Date().toISOString()
     };
 
     if (isFirebaseConfigured) {
       // Execute Firestore Transaction for Atomicity
       return await runTransaction(db, async (transaction) => {
-        // 1. Verify and decrement stock for all items
-        const itemRefs = [];
+        // --- 1. ALL READS FIRST ---
+        // A. Read item details
+        const itemReadResults = [];
         for (const cartItem of itemsList) {
           const itemDocRef = doc(db, 'items', cartItem.itemId);
           const itemDoc = await transaction.get(itemDocRef);
+          itemReadResults.push({ ref: itemDocRef, doc: itemDoc, cartItem });
+        }
+
+        // B. Read customer details if credit sale
+        let partyDoc = null;
+        let partyRef = null;
+        if (saleData.paymentType === 'credit' && saleData.customerId) {
+          partyRef = doc(db, 'parties', saleData.customerId);
+          partyDoc = await transaction.get(partyRef);
+        }
+
+        // --- 2. VALIDATIONS & PREPARATION ---
+        const itemUpdates = [];
+        for (const result of itemReadResults) {
+          const { ref, doc: itemDoc, cartItem } = result;
           if (!itemDoc.exists()) {
             throw new Error(`Book ID ${cartItem.itemId} does not exist!`);
           }
@@ -267,19 +394,20 @@ export const dbService = {
           if (currentStock < cartItem.quantity) {
             throw new Error(`Insufficient stock for "${itemDoc.data().name}". Available: ${currentStock}, Requested: ${cartItem.quantity}`);
           }
-          itemRefs.push({ ref: itemDocRef, newStock: currentStock - cartItem.quantity });
+          itemUpdates.push({ ref, newStock: currentStock - cartItem.quantity });
         }
 
-        // 2. Perform updates
-        for (const itemRef of itemRefs) {
-          transaction.update(itemRef.ref, { stock: itemRef.newStock });
+        // --- 3. ALL WRITES AFTERWARDS ---
+        // A. Perform item stock updates
+        for (const update of itemUpdates) {
+          transaction.update(update.ref, { stock: update.newStock });
         }
 
-        // 3. Write Sale Header
+        // B. Write Sale Header
         const saleDocRef = doc(collection(db, 'sales'));
         transaction.set(saleDocRef, saleData);
 
-        // 4. Write Sale Items
+        // C. Write Sale Items
         for (const cartItem of itemsList) {
           const subItemRef = doc(collection(db, 'sales', saleDocRef.id, 'sale_items'));
           transaction.set(subItemRef, {
@@ -292,18 +420,14 @@ export const dbService = {
           });
         }
 
-        // 5. Update Customer Ledger Balance if Credit sale
-        if (saleData.paymentType === 'credit' && saleData.customerId) {
-          const partyRef = doc(db, 'parties', saleData.customerId);
-          const partyDoc = await transaction.get(partyRef);
-          if (partyDoc.exists()) {
-            const currentBal = partyDoc.data().balance || 0;
-            // credit sale increases their debit outstanding balance (i.e. money they owe us)
-            transaction.update(partyRef, { balance: currentBal + saleData.grandTotal });
-          }
+        // D. Update Customer Ledger Balance if Credit sale
+        if (partyRef && partyDoc && partyDoc.exists()) {
+          const currentBal = partyDoc.data().balance || 0;
+          const netCreditAmount = saleData.grandTotal - saleData.receivedAmount;
+          transaction.update(partyRef, { balance: currentBal + netCreditAmount });
         }
 
-        // 6. Write transaction details for cash/bank payments
+        // E. Write transaction details for cash/bank payments
         if (saleData.paymentType !== 'credit') {
           const txRef = doc(collection(db, 'transactions'));
           transaction.set(txRef, {
@@ -315,8 +439,23 @@ export const dbService = {
             createdAt: saleData.createdAt,
             description: `Sale Receipt #${saleDocRef.id.substring(0, 6).toUpperCase()}`
           });
+        } else if (saleData.receivedAmount > 0) {
+          const txRef = doc(collection(db, 'transactions'));
+          transaction.set(txRef, {
+            type: 'income',
+            source: 'sale',
+            amount: saleData.receivedAmount,
+            account: saleData.receivedPaymentType,
+            referenceId: saleDocRef.id,
+            createdAt: saleData.createdAt,
+            description: `Partial Cash/Bank Received for Sale Receipt #${saleDocRef.id.substring(0, 6).toUpperCase()}`
+          });
         }
 
+        redisCache.invalidate('items');
+        redisCache.invalidate('parties');
+        redisCache.invalidate('sales');
+        redisCache.invalidate('transactions');
         return saleDocRef.id;
       });
     } else {
@@ -365,7 +504,8 @@ export const dbService = {
       if (saleData.paymentType === 'credit' && saleData.customerId) {
         const pIdx = localParties.findIndex(p => p.id === saleData.customerId);
         if (pIdx !== -1) {
-          localParties[pIdx].balance = (localParties[pIdx].balance || 0) + saleData.grandTotal;
+          const netCreditAmount = saleData.grandTotal - saleData.receivedAmount;
+          localParties[pIdx].balance = (localParties[pIdx].balance || 0) + netCreditAmount;
         }
       }
 
@@ -381,6 +521,17 @@ export const dbService = {
           createdAt: saleData.createdAt,
           description: `Sale Receipt #${saleId.substring(5, 11).toUpperCase()}`
         });
+      } else if (saleData.receivedAmount > 0) {
+        localTransactions.push({
+          id: genId('tx'),
+          type: 'income',
+          source: 'sale',
+          amount: saleData.receivedAmount,
+          account: saleData.receivedPaymentType,
+          referenceId: saleId,
+          createdAt: saleData.createdAt,
+          description: `Partial Cash/Bank Received for Sale Receipt #${saleId.substring(5, 11).toUpperCase()}`
+        });
       }
 
       // Save arrays
@@ -390,6 +541,10 @@ export const dbService = {
       setLocal('sale_items', localSaleItems);
       setLocal('transactions', localTransactions);
 
+      redisCache.invalidate('items');
+      redisCache.invalidate('parties');
+      redisCache.invalidate('sales');
+      redisCache.invalidate('transactions');
       return saleId;
     }
   },

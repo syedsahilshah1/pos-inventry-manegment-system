@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { dbService } from '../services/db';
+import { dbService, checkRateLimit } from '../services/db';
 import { Search, ShoppingCart, Trash2, Plus, X, Printer, FileDown, ScanBarcode } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -12,9 +12,12 @@ const Sales = () => {
 
   // Cart State
   const [cart, setCart] = useState([]);
+  const [activeTab, setActiveTab] = useState('items'); // 'items' or 'checkout'
   const [discount, setDiscount] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [paymentType, setPaymentType] = useState('cash'); // 'cash', 'bank', 'credit'
+  const [receivedAmount, setReceivedAmount] = useState('');
+  const [receivedPaymentType, setReceivedPaymentType] = useState('cash'); // 'cash' or 'bank'
 
   // Autocomplete and Scanner Search States
   const [bookSearch, setBookSearch] = useState('');
@@ -84,10 +87,11 @@ const Sales = () => {
     const term = bookSearch.toLowerCase();
     const matches = books.filter(b => 
       (b.stock > 0) && (
-        b.name?.toLowerCase().includes(term) ||
-        b.author?.toLowerCase().includes(term) ||
-        b.publisher?.toLowerCase().includes(term) ||
-        b.isbn?.includes(term)
+        (b.name || '').toLowerCase().includes(term) ||
+        (b.author || '').toLowerCase().includes(term) ||
+        (b.publisher || '').toLowerCase().includes(term) ||
+        (b.classVal || '').toLowerCase().includes(term) ||
+        (b.isbn || '').includes(term)
       )
     );
     setBookResults(matches.slice(0, 8)); // limit dropdown to 8 books
@@ -201,6 +205,10 @@ const Sales = () => {
 
   // Submit sale check out
   const handleCheckout = async () => {
+    if (!checkRateLimit('checkoutSale', 2500)) {
+      alert("Rate limit exceeded. Checkout is already processing...");
+      return;
+    }
     if (cart.length === 0) {
       alert("Shopping cart is empty. Add books to bill first.");
       return;
@@ -216,6 +224,12 @@ const Sales = () => {
     const totalCost = cart.reduce((sum, item) => sum + ((item.costPrice || 0) * item.quantity), 0);
     const customerObj = parties.find(p => p.id === selectedCustomerId);
 
+    const partialAmount = paymentType === 'credit' ? (Number(receivedAmount) || 0) : 0;
+    if (paymentType === 'credit' && partialAmount > total) {
+      alert("Received amount cannot be greater than the grand total.");
+      return;
+    }
+
     const saleMeta = {
       customerId: selectedCustomerId,
       customerName: customerObj?.name || 'Walk-in Customer',
@@ -224,7 +238,9 @@ const Sales = () => {
       discount: disc,
       grandTotal: total,
       totalCost: totalCost,
-      paymentType
+      paymentType,
+      receivedAmount: partialAmount,
+      receivedPaymentType: paymentType === 'credit' ? receivedPaymentType : 'cash'
     };
 
     try {
@@ -241,7 +257,9 @@ const Sales = () => {
         subtotal,
         discount: disc,
         grandTotal: total,
-        paymentType
+        paymentType,
+        receivedAmount: saleMeta.receivedAmount,
+        receivedPaymentType: saleMeta.receivedPaymentType
       });
 
       setInvoiceId(returnedSaleId);
@@ -249,6 +267,8 @@ const Sales = () => {
       setDiscount('');
       setSelectedCustomerId('');
       setPaymentType('cash');
+      setReceivedAmount('');
+      setReceivedPaymentType('cash');
       setShowReceiptModal(true);
       
       // Reload books and sales logs
@@ -262,6 +282,38 @@ const Sales = () => {
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleReprintReceipt = async (sale) => {
+    try {
+      setLoading(true);
+      const items = await dbService.getSaleItems(sale.id);
+      setReceiptData({
+        id: sale.id,
+        date: sale.createdAt,
+        customer: sale.customerName || 'Walk-in Customer',
+        cashierName: sale.cashierName || 'Staff',
+        items: items.map(it => ({
+          itemId: it.itemId,
+          itemName: it.itemName,
+          isbn: it.isbn || '',
+          quantity: it.quantity,
+          price: it.price,
+          subtotal: it.subtotal
+        })),
+        subtotal: sale.totalAmount,
+        discount: sale.discount,
+        grandTotal: sale.grandTotal,
+        paymentType: sale.paymentType,
+        receivedAmount: sale.receivedAmount || 0,
+        receivedPaymentType: sale.receivedPaymentType || 'cash'
+      });
+      setShowReceiptModal(true);
+    } catch (err) {
+      alert("Error loading receipt details: " + err.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   // Export Sales History to CSV
@@ -301,9 +353,30 @@ const Sales = () => {
       </div>
 
       {/* POS Layout Split */}
-      <div className="pos-container">
+      <div className="mobile-pos-tabs">
+        <button 
+          className={`pos-tab-btn ${activeTab === 'items' ? 'active' : ''}`}
+          onClick={() => setActiveTab('items')}
+        >
+          Items ({cart.reduce((sum, item) => sum + item.quantity, 0)})
+        </button>
+        <button 
+          className={`pos-tab-btn ${activeTab === 'checkout' ? 'active' : ''}`}
+          onClick={() => setActiveTab('checkout')}
+        >
+          Checkout (Rs. {getGrandTotal().toLocaleString('en-PK')})
+        </button>
+        <button 
+          className={`pos-tab-btn ${activeTab === 'history' ? 'active' : ''}`}
+          onClick={() => setActiveTab('history')}
+        >
+          Recent Receipts
+        </button>
+      </div>
+
+      <div className={`pos-container ${activeTab === 'history' ? 'hidden-mobile' : ''}`}>
         {/* Left Side: Product catalog and search */}
-        <div className="pos-catalog">
+        <div className={`pos-catalog ${activeTab !== 'items' ? 'hidden-mobile' : ''}`}>
           {/* Scanning & Search band */}
           <div className="grid-cols-2" style={{ gap: '16px' }}>
             {/* Barcode scan input */}
@@ -328,7 +401,7 @@ const Sales = () => {
             </div>
 
             {/* Book Name Search */}
-            <div className="card" style={{ padding: '16px', overflow: 'visible' }}>
+            <div className="card" style={{ padding: '16px', overflow: 'visible', position: 'relative', zIndex: 10 }}>
               <div className="autocomplete-container">
                 <div style={{ position: 'relative' }}>
                   <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
@@ -336,7 +409,7 @@ const Sales = () => {
                     type="text"
                     className="form-control"
                     style={{ paddingLeft: '38px' }}
-                    placeholder="Search by Title, Author, Publisher..."
+                    placeholder="Search by Title, Author, Publisher, Class..."
                     value={bookSearch}
                     onChange={(e) => setBookSearch(e.target.value)}
                   />
@@ -352,7 +425,7 @@ const Sales = () => {
                         <div>
                           <strong>{book.name}</strong>
                           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: '8px' }}>
-                            By {book.author || 'Unknown'} | ISBN: {book.isbn || 'N/A'}
+                            By {book.author || 'Unknown'}{book.classVal ? ` | Class: ${book.classVal}` : ''} | ISBN: {book.isbn || 'N/A'}
                           </span>
                         </div>
                         <div style={{ fontWeight: 600 }}>
@@ -380,7 +453,7 @@ const Sales = () => {
               </div>
             ) : (
               <div className="table-wrapper" style={{ border: 'none' }}>
-                <table>
+                <table className="responsive-table">
                   <thead>
                     <tr>
                       <th>Book Description</th>
@@ -399,16 +472,16 @@ const Sales = () => {
                             ISBN: {item.isbn || 'N/A'}
                           </div>
                         </td>
-                        <td>Rs. {item.price}</td>
-                        <td>
+                        <td data-label="Price">Rs. {item.price}</td>
+                        <td data-label="Quantity">
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                             <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '0.8rem' }} onClick={() => updateQuantity(item.itemId, -1)}>-</button>
                             <span style={{ fontWeight: 600, width: '20px', textAlign: 'center' }}>{item.quantity}</span>
                             <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '0.8rem' }} onClick={() => updateQuantity(item.itemId, 1)}>+</button>
                           </div>
                         </td>
-                        <td style={{ fontWeight: 600 }}>Rs. {item.subtotal}</td>
-                        <td>
+                        <td data-label="Subtotal" style={{ fontWeight: 600 }}>Rs. {item.subtotal}</td>
+                        <td data-label="Actions">
                           <button className="btn-icon" style={{ color: 'var(--danger)' }} onClick={() => removeItem(item.itemId)}>
                             <Trash2 size={16} />
                           </button>
@@ -423,7 +496,7 @@ const Sales = () => {
         </div>
 
         {/* Right Side: Cart Summary & Checkout */}
-        <div className="pos-cart">
+        <div className={`pos-cart ${activeTab !== 'checkout' ? 'hidden-mobile' : ''}`}>
           <div style={{ padding: '20px', borderBottom: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <h3 style={{ fontSize: '1.1rem', fontWeight: 600 }}>Checkout Settlement</h3>
 
@@ -453,7 +526,7 @@ const Sales = () => {
               </div>
             </div>
 
-            {/* Payment Method */}
+             {/* Payment Method */}
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label>Payment Method</label>
               <select
@@ -465,6 +538,39 @@ const Sales = () => {
                 <option value="credit">Store Credit Ledger (Book Debt)</option>
               </select>
             </div>
+
+            {paymentType === 'credit' && (
+              <>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Paid Cash/Bank Amount (Optional)</label>
+                  <input
+                    type="number"
+                    className="form-control"
+                    placeholder="e.g. 2000"
+                    min="0"
+                    max={getGrandTotal()}
+                    value={receivedAmount}
+                    onChange={(e) => setReceivedAmount(e.target.value)}
+                  />
+                  <small style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '2px', display: 'block' }}>
+                    Remaining Rs. {(getGrandTotal() - (Number(receivedAmount) || 0)).toLocaleString('en-PK')} will be charged as credit debt.
+                  </small>
+                </div>
+
+                {Number(receivedAmount) > 0 && (
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label>Received Via</label>
+                    <select
+                      value={receivedPaymentType}
+                      onChange={(e) => setReceivedPaymentType(e.target.value)}
+                    >
+                      <option value="cash">Cash Register Drawer</option>
+                      <option value="bank">Bank Account Transfer</option>
+                    </select>
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
           <div className="cart-items">
@@ -523,6 +629,66 @@ const Sales = () => {
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Recent Receipts History Section */}
+      <div className={`card pos-history ${activeTab !== 'history' ? 'hidden-mobile' : ''}`} style={{ marginTop: '24px' }}>
+        <div className="card-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+          <h3 style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+            <Printer size={20} className="text-accent" style={{ color: 'var(--accent)' }} />
+            <span>Recent Sales Receipts (POS History)</span>
+          </h3>
+        </div>
+        
+        {salesHistory.length === 0 ? (
+          <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '24px 0', margin: 0 }}>No recent sales invoices recorded.</p>
+        ) : (
+          <div className="table-wrapper no-min-width">
+            <table>
+              <thead>
+                <tr>
+                  <th>Invoice ID</th>
+                  <th>Date & Time</th>
+                  <th>Customer Name</th>
+                  <th>Total Billing</th>
+                  <th>Payment Type</th>
+                  <th style={{ textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {salesHistory.slice(0, 10).map((sale) => (
+                  <tr key={sale.id}>
+                    <td style={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                      #{sale.id.substring(0, 8).toUpperCase()}
+                    </td>
+                    <td>{new Date(sale.createdAt).toLocaleString()}</td>
+                    <td>{sale.customerName || 'Walk-in Customer'}</td>
+                    <td style={{ fontWeight: 600 }}>Rs. {sale.grandTotal.toLocaleString('en-PK')}</td>
+                    <td>
+                      <span className={`badge ${
+                        sale.paymentType === 'cash' ? 'badge-success' :
+                        sale.paymentType === 'bank' ? 'badge-primary' :
+                        'badge-warning'
+                      }`} style={{ textTransform: 'uppercase', fontSize: '0.75rem', fontWeight: 700 }}>
+                        {sale.paymentType}
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button 
+                        className="btn btn-secondary" 
+                        style={{ padding: '6px 12px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                        onClick={() => handleReprintReceipt(sale)}
+                      >
+                        <Printer size={14} />
+                        <span>View / Reprint</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* --- ADD CUSTOMER QUICK MODAL --- */}
@@ -607,7 +773,7 @@ const Sales = () => {
               <div style={{ textAlign: 'center', marginBottom: '16px' }}>
                 <h3 style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{localStorage.getItem('pos_store_name') || 'Al-Rehman Bookstore'}</h3>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                  Urdu Bazar, Lahore | Ph: 042-37231234
+                  {localStorage.getItem('pos_store_address') || 'Urdu Bazar, Lahore'} | Ph: {localStorage.getItem('pos_store_phone') || '042-37231234'}
                 </div>
                 <div style={{ borderBottom: '1px dashed var(--border-color)', margin: '12px 0' }}></div>
                 <strong>SALE RECEIPT</strong>
@@ -654,8 +820,25 @@ const Sales = () => {
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                   <span>Method:</span>
-                  <span style={{ textTransform: 'uppercase' }}>{receiptData.paymentType}</span>
+                  <span style={{ textTransform: 'uppercase' }}>
+                    {receiptData.paymentType === 'credit' && receiptData.receivedAmount > 0
+                      ? `CREDIT + PARTIAL ${receiptData.receivedPaymentType.toUpperCase()}`
+                      : receiptData.paymentType
+                    }
+                  </span>
                 </div>
+                {receiptData.paymentType === 'credit' && receiptData.receivedAmount > 0 && (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      <span>Paid Cash/Bank:</span>
+                      <span>Rs. {receiptData.receivedAmount}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', fontWeight: 'bold' }}>
+                      <span>Remaining Credit:</span>
+                      <span>Rs. {receiptData.grandTotal - receiptData.receivedAmount}</span>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div style={{ borderBottom: '1px dashed var(--border-color)', margin: '16px 0' }}></div>

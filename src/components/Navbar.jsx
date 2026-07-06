@@ -39,7 +39,17 @@ const Navbar = ({ toggleSidebar }) => {
         >
           <Menu size={22} />
         </button>
-        <span style={{ fontSize: '1.2rem', fontWeight: 600, letterSpacing: '-0.01em' }}>
+        <span 
+          className="navbar-store-name"
+          style={{ 
+            fontSize: '1.2rem', 
+            fontWeight: 600, 
+            letterSpacing: '-0.01em',
+            whiteSpace: 'nowrap',
+            textOverflow: 'ellipsis',
+            overflow: 'hidden'
+          }}
+        >
           {localStorage.getItem('pos_store_name') || 'Al-Rehman Bookstore'}
         </span>
       </div>

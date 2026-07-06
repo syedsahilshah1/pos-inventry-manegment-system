@@ -206,7 +206,7 @@ const Dashboard = () => {
           {recentTx.length === 0 ? (
             <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '24px 0' }}>No recent transactions recorded.</p>
           ) : (
-            <div className="table-wrapper">
+            <div className="table-wrapper no-min-width">
               <table>
                 <thead>
                   <tr>

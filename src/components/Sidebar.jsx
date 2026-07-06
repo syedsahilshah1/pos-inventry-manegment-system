@@ -81,8 +81,8 @@ const Sidebar = ({ isCollapsed, toggleSidebar }) => {
                 gap: '14px',
                 padding: '12px 14px',
                 borderRadius: 'var(--radius-sm)',
-                color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                backgroundColor: isActive ? 'var(--accent-light)' : 'transparent',
+                color: isActive ? '#ffffff' : 'rgba(255, 255, 255, 0.65)',
+                backgroundColor: isActive ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
                 borderLeft: isActive ? '3px solid var(--accent)' : '3px solid transparent',
                 transition: 'all var(--transition-fast)',
                 cursor: 'pointer',
@@ -110,7 +110,7 @@ const Sidebar = ({ isCollapsed, toggleSidebar }) => {
             <span style={{ 
               fontSize: '0.9rem', 
               fontWeight: 600, 
-              color: 'var(--text-primary)',
+              color: '#ffffff',
               textOverflow: 'ellipsis',
               overflow: 'hidden',
               whiteSpace: 'nowrap'
@@ -119,7 +119,7 @@ const Sidebar = ({ isCollapsed, toggleSidebar }) => {
             </span>
             <span style={{ 
               fontSize: '0.75rem', 
-              color: 'var(--text-muted)',
+              color: 'rgba(255, 255, 255, 0.45)',
               textOverflow: 'ellipsis',
               overflow: 'hidden',
               whiteSpace: 'nowrap'

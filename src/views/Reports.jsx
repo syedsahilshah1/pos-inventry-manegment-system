@@ -323,7 +323,7 @@ const Reports = () => {
           {filteredExpenses.length === 0 ? (
             <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '40px 0', flex: 1 }}>No expense outflows logged in this range.</p>
           ) : (
-            <div className="table-wrapper" style={{ flex: 1 }}>
+            <div className="table-wrapper no-min-width" style={{ flex: 1 }}>
               <table>
                 <thead>
                   <tr>

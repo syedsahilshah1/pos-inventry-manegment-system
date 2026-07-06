@@ -234,10 +234,16 @@ input, button, select, textarea {
 }
 
 /* Mobile grid presets: 1 column stack by default */
-.grid-cols-4, .grid-cols-3, .grid-cols-2, .grid-split, .grid-reverse-split {
+.grid-cols-3, .grid-cols-2, .grid-split, .grid-reverse-split {
   display: grid;
   grid-template-columns: 1fr;
   gap: 16px;
+}
+
+.grid-cols-4 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr); /* 2x2 grid on mobile */
+  gap: 12px;
 }
 
 /* --- Typographical Presets --- */
@@ -372,6 +378,13 @@ table {
   border-collapse: collapse;
   text-align: left;
   min-width: 600px; /* Forces table scrollbar on small displays to keep headers readable */
+}
+
+/* Override min-width if fit-content, no-min-width, or responsive-table is used */
+table.fit-content,
+.no-min-width table,
+.responsive-table {
+  min-width: unset !important;
 }
 
 th {
@@ -795,3 +808,155 @@ tr:hover td {
     max-height: none;
   }
 }
+
+/* ==========================================
+   === MOBILE-SPECIFIC LAYOUT OVERRIDES ===
+   ========================================== */
+
+/* Mobile Stats Cards Adjustment */
+@media (max-width: 767px) {
+  .stats-card {
+    padding: 12px 14px !important;
+  }
+  .stats-card .icon-wrapper {
+    padding: 6px !important;
+  }
+  .stats-card .icon-wrapper svg {
+    width: 20px !important;
+    height: 20px !important;
+  }
+  .stats-value {
+    font-size: 1.15rem !important;
+  }
+}
+
+/* Mobile POS Tab Bar & Layout Toggles */
+.mobile-pos-tabs {
+  display: none;
+  width: 100%;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.pos-tab-btn {
+  flex: 1;
+  background: transparent;
+  border: none;
+  border-bottom: 3px solid transparent;
+  color: var(--text-secondary);
+  padding: 12px;
+  font-weight: 600;
+  font-size: 0.95rem;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  text-align: center;
+}
+
+.pos-tab-btn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.pos-tab-btn.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  background: var(--accent-light);
+}
+
+@media (max-width: 1023px) {
+  .mobile-pos-tabs {
+    display: flex;
+  }
+  
+  .pos-container {
+    display: block;
+    height: auto;
+  }
+  
+  /* On mobile, toggle visibility of catalog vs cart details */
+  .pos-catalog.hidden-mobile,
+  .pos-cart.hidden-mobile,
+  .pos-history.hidden-mobile {
+    display: none !important;
+  }
+  
+  .pos-catalog,
+  .pos-cart {
+    width: 100% !important;
+  }
+}
+
+/* --- Responsive Table Cards for Mobile --- */
+@media (max-width: 767px) {
+  .responsive-table {
+    display: block !important;
+    width: 100% !important;
+    border: none !important;
+  }
+  .responsive-table thead {
+    display: none !important;
+  }
+  .responsive-table tbody,
+  .responsive-table tr,
+  .responsive-table td {
+    display: block !important;
+    width: 100% !important;
+  }
+  .responsive-table tr {
+    border: 1px solid var(--border-color) !important;
+    border-radius: var(--radius-md) !important;
+    padding: 14px !important;
+    margin-bottom: 14px !important;
+    background: var(--bg-card) !important;
+    box-shadow: var(--shadow-sm) !important;
+  }
+  .responsive-table td {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    padding: 8px 0 !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+    text-align: right !important;
+    background: transparent !important;
+  }
+  .responsive-table td:last-child {
+    border-bottom: none !important;
+    padding-bottom: 0 !important;
+  }
+  .responsive-table td[data-label]::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    margin-right: 12px;
+    text-align: left;
+  }
+  /* Primary details cell: full width header look without data-label */
+  .responsive-table td:not([data-label]) {
+    display: block !important;
+    text-align: left !important;
+    padding: 0 0 10px 0 !important;
+    border-bottom: 1px solid var(--border-color) !important;
+    margin-bottom: 6px !important;
+  }
+}
+
+/* Navbar Store Name Responsiveness */
+.navbar-store-name {
+  max-width: 130px;
+}
+
+@media (min-width: 480px) {
+  .navbar-store-name {
+    max-width: 250px;
+  }
+}
+
+@media (min-width: 768px) {
+  .navbar-store-name {
+    max-width: none;
+  }
+}
+
+

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { dbService } from '../services/db';
-import { Plus, Search, FileDown, FileUp, Edit2, Trash2, X, Download } from 'lucide-react';
+import { dbService, checkRateLimit } from '../services/db';
+import { Plus, Search, FileDown, FileUp, Edit2, Trash2, X, Download, BookOpen } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const Items = () => {
@@ -22,6 +22,7 @@ const Items = () => {
   const [itemPublisher, setItemPublisher] = useState('');
   const [itemIsbn, setItemIsbn] = useState('');
   const [itemCategoryId, setItemCategoryId] = useState('');
+  const [itemClass, setItemClass] = useState('');
   const [itemPrice, setItemPrice] = useState('');
   const [itemCostPrice, setItemCostPrice] = useState('');
   const [itemStock, setItemStock] = useState('');
@@ -50,13 +51,15 @@ const Items = () => {
   }, []);
 
   // Filter Items
-  const filteredItems = items.filter(item => {
+  const filteredItems = (items || []).filter(item => {
+    if (!item) return false;
     const term = searchTerm.toLowerCase();
     const matchesSearch = 
-      item.name?.toLowerCase().includes(term) ||
-      item.author?.toLowerCase().includes(term) ||
-      item.publisher?.toLowerCase().includes(term) ||
-      item.isbn?.includes(term);
+      (item.name || '').toLowerCase().includes(term) ||
+      (item.author || '').toLowerCase().includes(term) ||
+      (item.publisher || '').toLowerCase().includes(term) ||
+      (item.classVal || '').toLowerCase().includes(term) ||
+      (item.isbn || '').includes(term);
     const matchesCategory = selectedCategory ? item.categoryId === selectedCategory : true;
     return matchesSearch && matchesCategory;
   });
@@ -68,7 +71,8 @@ const Items = () => {
     setItemAuthor('');
     setItemPublisher('');
     setItemIsbn('');
-    setItemCategoryId(categories[0]?.id || '');
+    setItemCategoryId(categories && categories.length > 0 && categories[0] ? categories[0].id : '');
+    setItemClass('');
     setItemPrice('');
     setItemCostPrice('');
     setItemStock('');
@@ -77,26 +81,41 @@ const Items = () => {
 
   // Open Modal for Edit
   const handleOpenEditModal = (item) => {
+    if (!item) return;
     setEditingItem(item);
-    setItemName(item.name);
+    setItemName(item.name || '');
     setItemAuthor(item.author || '');
     setItemPublisher(item.publisher || '');
     setItemIsbn(item.isbn || '');
     setItemCategoryId(item.categoryId || '');
-    setItemPrice(item.price);
-    setItemCostPrice(item.costPrice);
-    setItemStock(item.stock);
+    setItemClass(item.classVal || '');
+    setItemPrice(item.price || '');
+    setItemCostPrice(item.costPrice || '');
+    setItemStock(item.stock !== undefined ? item.stock : '');
     setShowItemModal(true);
   };
 
   // Submit Category
   const handleAddCategory = async (e) => {
     e.preventDefault();
+    if (!checkRateLimit('addCategory', 2000)) {
+      alert("Rate limit exceeded. Please wait a moment.");
+      return;
+    }
     if (!newCategoryName.trim()) return;
     try {
       const added = await dbService.addCategory(newCategoryName.trim());
-      setCategories(prev => [...prev, added].sort((a, b) => a.name.localeCompare(b.name)));
-      setItemCategoryId(added.id);
+      if (added) {
+        setCategories(prev => {
+          const next = [...(prev || []), added].filter(Boolean);
+          return next.sort((a, b) => {
+            const aName = a.name || '';
+            const bName = b.name || '';
+            return aName.localeCompare(bName);
+          });
+        });
+        setItemCategoryId(added.id);
+      }
       setNewCategoryName('');
       setShowCategoryModal(false);
     } catch (err) {
@@ -107,6 +126,10 @@ const Items = () => {
   // Submit Item
   const handleSaveItem = async (e) => {
     e.preventDefault();
+    if (!checkRateLimit('saveBook', 2000)) {
+      alert("Rate limit exceeded. Please wait a moment before saving again.");
+      return;
+    }
     if (!itemName || !itemPrice || !itemCostPrice || itemStock === '') {
       alert("Please fill in Name, Sale Price, Cost Price, and Stock level.");
       return;
@@ -118,6 +141,7 @@ const Items = () => {
       publisher: itemPublisher,
       isbn: itemIsbn,
       categoryId: itemCategoryId,
+      classVal: itemClass,
       price: Number(itemPrice),
       costPrice: Number(itemCostPrice),
       stock: Number(itemStock)
@@ -304,7 +328,9 @@ const Items = () => {
   };
 
   const getCategoryName = (id) => {
-    return categories.find(c => c.id === id)?.name || 'Uncategorized';
+    if (!categories || !Array.isArray(categories)) return 'Uncategorized';
+    const found = categories.find(c => c && c.id === id);
+    return found && found.name ? found.name : 'Uncategorized';
   };
 
   if (loading && items.length === 0) {
@@ -325,7 +351,7 @@ const Items = () => {
         </div>
         
         {permissions.canInventory && (
-          <div style={{ display: 'flex', gap: '12px' }}>
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
             {/* Download Template button */}
             <button className="btn btn-secondary" onClick={handleDownloadTemplate} title="Download CSV Template">
               <Download size={18} />
@@ -379,7 +405,7 @@ const Items = () => {
           onChange={(e) => setSelectedCategory(e.target.value)}
         >
           <option value="">All Categories</option>
-          {categories.map(c => (
+          {(categories || []).map(c => c && (
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
         </select>
@@ -394,7 +420,7 @@ const Items = () => {
         </div>
       ) : (
         <div className="table-wrapper">
-          <table>
+          <table className="responsive-table">
             <thead>
               <tr>
                 <th>Book Details</th>
@@ -413,21 +439,22 @@ const Items = () => {
                     <div style={{ fontWeight: 650, fontSize: '0.98rem' }}>{item.name}</div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                       By {item.author || 'Unknown Author'} | Publisher: {item.publisher || 'Unknown Publisher'}
+                      {item.classVal && ` | Class: ${item.classVal}`}
                     </div>
                   </td>
-                  <td>
+                  <td data-label="Category">
                     <span className="badge badge-neutral">{getCategoryName(item.categoryId)}</span>
                   </td>
-                  <td style={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>{item.isbn || 'N/A'}</td>
-                  <td style={{ fontWeight: 600 }}>Rs. {item.price}</td>
-                  <td style={{ color: 'var(--text-muted)' }}>Rs. {item.costPrice}</td>
-                  <td>
+                  <td data-label="ISBN" style={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>{item.isbn || 'N/A'}</td>
+                  <td data-label="Sale Price" style={{ fontWeight: 600 }}>Rs. {item.price}</td>
+                  <td data-label="Cost Price" style={{ color: 'var(--text-muted)' }}>Rs. {item.costPrice}</td>
+                  <td data-label="In Stock">
                     <span className={`badge ${item.stock <= 8 ? 'badge-danger' : item.stock <= 15 ? 'badge-warning' : 'badge-success'}`}>
                       {item.stock} Units
                     </span>
                   </td>
                   {permissions.canInventory && (
-                    <td style={{ textAlign: 'right' }}>
+                    <td data-label="Actions" style={{ textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', gap: '8px' }}>
                         <button className="btn-icon" onClick={() => handleOpenEditModal(item)} title="Edit Book">
                           <Edit2 size={16} />
@@ -488,6 +515,16 @@ const Items = () => {
                     onChange={(e) => setItemPublisher(e.target.value)}
                   />
                 </div>
+                <div className="form-group">
+                  <label>Class / Grade</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="e.g. Class 9, Matric"
+                    value={itemClass}
+                    onChange={(e) => setItemClass(e.target.value)}
+                  />
+                </div>
               </div>
 
               <div className="form-row">
@@ -509,7 +546,7 @@ const Items = () => {
                       value={itemCategoryId}
                       onChange={(e) => setItemCategoryId(e.target.value)}
                     >
-                      {categories.map(c => (
+                      {(categories || []).map(c => c && (
                         <option key={c.id} value={c.id}>{c.name}</option>
                       ))}
                     </select>

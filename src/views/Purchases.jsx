@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { dbService } from '../services/db';
+import { dbService, checkRateLimit } from '../services/db';
 import { Search, Truck, Trash2, Plus, X } from 'lucide-react';
 
 const Purchases = () => {
@@ -10,6 +10,7 @@ const Purchases = () => {
 
   // Cart State
   const [cart, setCart] = useState([]);
+  const [activeTab, setActiveTab] = useState('items'); // 'items' or 'checkout'
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
   const [paymentType, setPaymentType] = useState('cash'); // 'cash', 'bank', 'credit'
 
@@ -55,9 +56,10 @@ const Purchases = () => {
     }
     const term = bookSearch.toLowerCase();
     const matches = books.filter(b => 
-      b.name?.toLowerCase().includes(term) ||
-      b.author?.toLowerCase().includes(term) ||
-      b.isbn?.includes(term)
+      (b.name || '').toLowerCase().includes(term) ||
+      (b.author || '').toLowerCase().includes(term) ||
+      (b.classVal || '').toLowerCase().includes(term) ||
+      (b.isbn || '').includes(term)
     );
     setBookResults(matches.slice(0, 8));
   }, [bookSearch, books]);
@@ -136,6 +138,10 @@ const Purchases = () => {
 
   // Checkout Refill transaction
   const handlePurchaseCheckout = async () => {
+    if (!checkRateLimit('checkoutPurchase', 2500)) {
+      alert("Rate limit exceeded. Purchase restock is already processing...");
+      return;
+    }
     if (cart.length === 0) {
       alert("Purchase list is empty. Select books to restock.");
       return;
@@ -191,11 +197,27 @@ const Purchases = () => {
         <p style={{ color: 'var(--text-muted)' }}>Replenish inventory stock and log wholesale book invoices.</p>
       </div>
 
+      {/* POS Layout Split */}
+      <div className="mobile-pos-tabs">
+        <button 
+          className={`pos-tab-btn ${activeTab === 'items' ? 'active' : ''}`}
+          onClick={() => setActiveTab('items')}
+        >
+          Items ({cart.reduce((sum, item) => sum + item.quantity, 0)})
+        </button>
+        <button 
+          className={`pos-tab-btn ${activeTab === 'checkout' ? 'active' : ''}`}
+          onClick={() => setActiveTab('checkout')}
+        >
+          Checkout (Rs. {getSubtotal().toLocaleString('en-PK')})
+        </button>
+      </div>
+
       <div className="pos-container">
         {/* Left Side: Select items */}
-        <div className="pos-catalog">
+        <div className={`pos-catalog ${activeTab !== 'items' ? 'hidden-mobile' : ''}`}>
           {/* Search autocomplete bar */}
-          <div className="card" style={{ padding: '16px', overflow: 'visible' }}>
+          <div className="card" style={{ padding: '16px', overflow: 'visible', position: 'relative', zIndex: 10 }}>
             <div className="autocomplete-container">
               <div style={{ position: 'relative' }}>
                 <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
@@ -203,7 +225,7 @@ const Purchases = () => {
                   type="text"
                   className="form-control"
                   style={{ paddingLeft: '38px' }}
-                  placeholder="Search book to buy by Name, Author, ISBN..."
+                  placeholder="Search book to buy by Name, Author, Class, ISBN..."
                   value={bookSearch}
                   onChange={(e) => setBookSearch(e.target.value)}
                 />
@@ -219,7 +241,7 @@ const Purchases = () => {
                       <div>
                         <strong>{book.name}</strong>
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: '8px' }}>
-                          By {book.author || 'Unknown'}
+                          By {book.author || 'Unknown'}{book.classVal ? ` | Class: ${book.classVal}` : ''}
                         </span>
                       </div>
                       <div style={{ fontWeight: 600 }}>
@@ -246,7 +268,7 @@ const Purchases = () => {
               </div>
             ) : (
               <div className="table-wrapper" style={{ border: 'none' }}>
-                <table>
+                <table className="responsive-table">
                   <thead>
                     <tr>
                       <th>Book Description</th>
@@ -265,7 +287,7 @@ const Purchases = () => {
                             ISBN: {item.isbn || 'N/A'}
                           </div>
                         </td>
-                        <td>
+                        <td data-label="Cost Price">
                           <input
                             type="number"
                             className="form-control"
@@ -275,7 +297,7 @@ const Purchases = () => {
                             onChange={(e) => updateCartItem(item.itemId, 'costPrice', e.target.value)}
                           />
                         </td>
-                        <td>
+                        <td data-label="Quantity">
                           <input
                             type="number"
                             className="form-control"
@@ -285,8 +307,8 @@ const Purchases = () => {
                             onChange={(e) => updateCartItem(item.itemId, 'quantity', e.target.value)}
                           />
                         </td>
-                        <td style={{ fontWeight: 600 }}>Rs. {item.subtotal}</td>
-                        <td>
+                        <td data-label="Subtotal" style={{ fontWeight: 600 }}>Rs. {item.subtotal}</td>
+                        <td data-label="Actions">
                           <button className="btn-icon" style={{ color: 'var(--danger)' }} onClick={() => removeItem(item.itemId)}>
                             <Trash2 size={16} />
                           </button>
@@ -301,7 +323,7 @@ const Purchases = () => {
         </div>
 
         {/* Right Side: Totals & checkout */}
-        <div className="pos-cart">
+        <div className={`pos-cart ${activeTab !== 'checkout' ? 'hidden-mobile' : ''}`}>
           <div style={{ padding: '20px', borderBottom: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <h3 style={{ fontSize: '1.1rem', fontWeight: 600 }}>Invoice Summary</h3>
 

@@ -157,7 +157,7 @@ const Expenses = () => {
         </div>
       ) : (
         <div className="table-wrapper">
-          <table>
+          <table className="responsive-table">
             <thead>
               <tr>
                 <th>Voucher details</th>
@@ -171,17 +171,17 @@ const Expenses = () => {
               {filteredExpenses.map(exp => (
                 <tr key={exp.id}>
                   <td style={{ fontWeight: 600 }}>{exp.title}</td>
-                  <td>
+                  <td data-label="Category">
                     <span className="badge badge-neutral">{exp.category}</span>
                   </td>
-                  <td>
+                  <td data-label="Bill Date">
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
                       <Calendar size={14} />
                       <span>{exp.date}</span>
                     </div>
                   </td>
-                  <td style={{ textTransform: 'uppercase', fontSize: '0.85rem' }}>{exp.account}</td>
-                  <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--danger)' }}>
+                  <td data-label="Paid Via" style={{ textTransform: 'uppercase', fontSize: '0.85rem' }}>{exp.account}</td>
+                  <td data-label="Voucher Amount" style={{ textAlign: 'right', fontWeight: 700, color: 'var(--danger)' }}>
                     - {formatCurrency(exp.amount)}
                   </td>
                 </tr>

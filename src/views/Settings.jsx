@@ -6,6 +6,8 @@ import { Save, UserPlus, Shield, RotateCcw, ShieldCheck, UserCheck, X } from 'lu
 const Settings = () => {
   const { permissions, demoMode, reloadPermissions } = useAuth();
   const [storeName, setStoreName] = useState(localStorage.getItem('pos_store_name') || 'Al-Rehman Bookstore');
+  const [storeAddress, setStoreAddress] = useState(localStorage.getItem('pos_store_address') || 'Urdu Bazar, Lahore');
+  const [storePhone, setStorePhone] = useState(localStorage.getItem('pos_store_phone') || '042-37231234');
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -36,7 +38,9 @@ const Settings = () => {
     e.preventDefault();
     if (!storeName.trim()) return;
     localStorage.setItem('pos_store_name', storeName.trim());
-    alert("Store configuration updated successfully. Refreshing names...");
+    localStorage.setItem('pos_store_address', storeAddress.trim());
+    localStorage.setItem('pos_store_phone', storePhone.trim());
+    alert("Store configuration updated successfully. Refreshing settings...");
     window.location.reload();
   };
 
@@ -260,6 +264,28 @@ const Settings = () => {
                 />
               </div>
 
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label>Store Address</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  required
+                  value={storeAddress}
+                  onChange={(e) => setStoreAddress(e.target.value)}
+                />
+              </div>
+
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label>Store Phone / Contact</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  required
+                  value={storePhone}
+                  onChange={(e) => setStorePhone(e.target.value)}
+                />
+              </div>
+
               <button type="submit" className="btn btn-primary" style={{ alignSelf: 'flex-start' }}>
                 <Save size={16} />
                 <span>Save Store Profile</span>
@@ -307,7 +333,7 @@ const Settings = () => {
           {loading && users.length === 0 ? (
             <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '24px 0' }}>Loading user profiles...</p>
           ) : (
-            <div className="table-wrapper" style={{ flex: 1 }}>
+            <div className="table-wrapper no-min-width" style={{ flex: 1 }}>
               <table>
                 <thead>
                   <tr>
